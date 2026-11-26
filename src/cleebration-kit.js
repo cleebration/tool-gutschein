@@ -19,7 +19,7 @@
 //
 // Sitzungen (D1, Migration kit_sitzungen.sql) oder KV (Schlüssel kit:s:<hash>).
 
-export const KIT_VERSION = 1;
+export const KIT_VERSION = 2; // v2 (Auftrag 396): Abmelden im Store gilt binnen 5 Min. für alle Tools (abgemeldet_ab), Teams/Organisationen beim Abgleich
 const STORE = "https://store.cleebration.com";
 const RANG = { inhaber: 4, admin: 3, moderation: 2, support: 1 };
 const TTL = 30 * 24 * 3600;
@@ -157,7 +157,9 @@ export function kit({ tool, env, produkt = tool, cookieName = "cleeb_" + tool.re
     try {
       const j = await store(`/api/v1/konto/${encodeURIComponent(se.konto_id)}/freischaltungen?produkt=${encodeURIComponent(produkt)}`);
       if (j.gesperrt) { await sp.loeschen(h); return null; }
-      se = { ...se, name: j.name || se.name || null, frei: j.freischaltungen || {}, werte: j.werte || se.werte || {}, geprueft: jetzt() };
+      // Kit v2: im Store abgemeldet, nachdem diese Sitzung begann → hier auch abmelden (ein Login für alles)
+      if (j.abgemeldet_ab && (se.erstellt || 0) < j.abgemeldet_ab) { await sp.loeschen(h); return null; }
+      se = { ...se, name: j.name || se.name || null, frei: j.freischaltungen || {}, werte: j.werte || se.werte || {}, rollen: j.rollen || se.rollen || [], teams: j.teams || se.teams || [], geprueft: jetzt() };
       await sp.schreiben(h, se);
     } catch (e) { console.error("kit auffrischen", e.status, e.message); }
     return se;

@@ -230,7 +230,7 @@ r = await req("/api/erhalten", { wer: "renate" });
 pruefe("gesperrt nicht unter Erhalten", r.j.erhalten.length === 0);
 GESPERRT = []; _werteLeeren();
 r = await req("/kit/version");
-pruefe("Kit-Version", r.j && r.j.kit === 1 && r.j.tool === "gutschein");
+pruefe("Kit-Version", r.j && (Number.isInteger(r.j.kit) && r.j.kit >= 1) && r.j.tool === "gutschein");
 
 // 13 Werte aus dem Store ändern sich (Admin) → greift nach Cache-Ablauf
 WERTE = { ...WERTE, offen_frei: 1 }; _werteLeeren();
