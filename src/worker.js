@@ -12,6 +12,7 @@
 // Moderation zentral im Store (Tool-Grundsätze 11): Meldungen → Store-Inbox, gesperrte Hefte kommen über kit.gesperrteInhalte().
 
 import { kit, SICHERHEIT, jetzt, esc, zufall, json, sprache } from "./cleebration-kit.js";
+import { orgSichtbar } from "./org.js";
 
 const TOOL = "gutschein";
 export const DESIGNS = ["weihnachten", "geburtstag", "liebe", "blumen", "konfetti", "elegant"];
@@ -260,15 +261,23 @@ async function apiSchenker(request, env, url, pfad, se, ctx, L) {
   const m = request.method, h = heute(), w = await werte(env);
   if (pfad === "hefte" && m === "GET") {
     const r = (await env.DB.prepare("SELECT * FROM hefte WHERE konto_id = ?1 AND archiviert IS NULL ORDER BY geaendert DESC LIMIT ?2").bind(se.konto_id, MAX_HEFTE).all()).results || [];
-    const ids = r.map(x => x.id);
-    const alle = ids.length ? ((await env.DB.prepare(`SELECT * FROM gutscheine WHERE heft_id IN (SELECT id FROM hefte WHERE konto_id = ?1 AND archiviert IS NULL) ORDER BY reihenfolge`).bind(se.konto_id).all()).results || []) : [];
+    // Auftrag 425: Hefte aus meinen Organisationen dazu (Store /sichtbar)
+    const drin = new Set(r.map(x => x.id)), orgHefte = [];
+    for (const [iid, o] of Object.entries((await orgSichtbar(env, se)).inhalte)) {
+      if (drin.has(iid)) continue;
+      const x = await env.DB.prepare("SELECT * FROM hefte WHERE id = ?1 AND archiviert IS NULL").bind(iid).first();
+      if (x) { x._von = o.anzeige; orgHefte.push(x); }
+    }
+    const alleHefte = [...r, ...orgHefte], ids = alleHefte.map(x => x.id);
+    const alle = ids.length ? ((await env.DB.prepare(`SELECT * FROM gutscheine WHERE heft_id IN (${ids.map(() => "?").join(",")}) ORDER BY reihenfolge`).bind(...ids).all()).results || []) : [];
     const eins = await einloesungenVon(env, alle.map(x => x.id));
-    const liste = r.map(x => {
+    const bau = (x, extra = {}) => {
       const gs = alle.filter(g => g.heft_id === x.id).map(g => gutscheinZeile(g, eins[g.id] || [], x, h, w, true));
       const neu = gs.reduce((a, g) => a + g.einloesungen.filter(e => e.durch === "empfaenger" && e.wann > x.gesehen).length, 0);
       const { bild, ...k } = heftZeile(x);
-      return { ...k, anzeige: anzeigeTitel(x, gs), zahlen: zaehle(gs), neu, motive: gs.slice(0, 4).map(g => g.motiv) };
-    });
+      return { ...k, anzeige: anzeigeTitel(x, gs), zahlen: zaehle(gs), neu, motive: gs.slice(0, 4).map(g => g.motiv), ...extra };
+    };
+    const liste = r.map(x => bau(x)).concat(orgHefte.map(x => bau(x, { rolle: "org", von: x._von })));
     return json(200, { hefte: liste, offen: await offeneVon(env, se.konto_id, h), grenze: plusFrei(se) ? null : w.offen_frei });
   }
   if (pfad === "hefte" && m === "POST") {
@@ -310,7 +319,9 @@ async function apiSchenker(request, env, url, pfad, se, ctx, L) {
 
   const mh = pfad.match(/^hefte\/([A-Za-z0-9_-]{6,20})(\/gesehen|\/gutscheine\/([A-Za-z0-9_-]{6,20})(\/einloesen)?)?$/);
   if (!mh) return null;
-  const heft = await env.DB.prepare("SELECT * FROM hefte WHERE id = ?1 AND konto_id = ?2 AND archiviert IS NULL").bind(mh[1], se.konto_id).first();
+  let heft = await env.DB.prepare("SELECT * FROM hefte WHERE id = ?1 AND konto_id = ?2 AND archiviert IS NULL").bind(mh[1], se.konto_id).first();
+  let heftRolle = heft ? "eigen" : null;
+  if (!heft && (await orgSichtbar(env, se)).inhalte[mh[1]]) { heft = await env.DB.prepare("SELECT * FROM hefte WHERE id = ?1 AND archiviert IS NULL").bind(mh[1]).first(); if (heft) heftRolle = "org"; }
   if (!heft) return json(404, { fehler: T(L).heftFehlt });
 
   if (mh[2] === "/gesehen" && m === "POST") {
@@ -357,10 +368,11 @@ async function apiSchenker(request, env, url, pfad, se, ctx, L) {
     await env.DB.prepare(`UPDATE hefte SET ${k.map((x, i) => `${x} = ?${i + 1}`).join(", ")}, geaendert = ?${k.length + 1} WHERE id = ?${k.length + 2}`).bind(...k.map(x => out[x]), jetzt(), heft.id).run();
     const neu = await env.DB.prepare("SELECT * FROM hefte WHERE id = ?1").bind(heft.id).first();
     const antwort = await heftAntwort(env, neu, se, h, w);
-    if ("titel" in out || Array.isArray(b.gutscheine)) await meldeInhalt(env, se, neu, anzeigeTitel(neu, antwort.gutscheine), url.origin);
+    if (("titel" in out || Array.isArray(b.gutscheine)) && heftRolle === "eigen") await meldeInhalt(env, se, neu, anzeigeTitel(neu, antwort.gutscheine), url.origin);
     return json(200, antwort);
   }
   if (m === "DELETE") { // nie löschen: beenden – offene Gutscheine sind dann nicht mehr einlösbar, der Link zeigt „beendet“
+    if (heftRolle !== "eigen") return json(403, { fehler: T(L).nurInhaber || "Das darf nur, wer das Heft angelegt hat." }); // Auftrag 425: Org-Mitglied beendet nicht
     await env.DB.prepare("UPDATE hefte SET archiviert = ?1, geaendert = ?1 WHERE id = ?2").bind(jetzt(), heft.id).run();
     await meldeInhalt(env, se, heft, "", url.origin, true);
     return json(200, { ok: true });
