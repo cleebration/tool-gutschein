@@ -20,8 +20,8 @@ function d1() {
 }
 
 const KONTEN = {
-  nate: { konto_id: "k_nate", email: "chris@renateleeb.photos", name: "chrisnate", gesperrt: false, freischaltungen: { basis: true }, rollen: [], teams: [] },
-  chris: { konto_id: "k_chris", email: "chris@cleebration.com", name: "chris", gesperrt: false, freischaltungen: { basis: true, plus: true }, rollen: [{ bereich: "alle", rolle: "inhaber" }], teams: [] },
+  nate: { konto_id: "k_nate", email: "nutzer@example.test", name: "chrisnate", gesperrt: false, freischaltungen: { basis: true }, rollen: [], teams: [] },
+  chris: { konto_id: "k_chris", email: "inhaber@example.test", name: "chris", gesperrt: false, freischaltungen: { basis: true, plus: true }, rollen: [{ bereich: "alle", rolle: "inhaber" }], teams: [] },
 };
 let WERTE = { offen_frei: 3, loeschen_monate: 12 };
 const inhalte = [];                 // jede meldeInhalt-Registrierung
