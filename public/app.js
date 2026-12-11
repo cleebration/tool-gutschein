@@ -307,7 +307,7 @@ $("vor-link").addEventListener("click", async () => { const u = gLink(gs[sel]); 
 /* ---------- Meine Gutscheine + Erhalten ---------- */
 function zeichneListe() {
   $("liste").innerHTML = hefte.map(x => `<li tabindex="0" data-id="${esc(x.id)}" aria-current="${akt && x.id === akt.id}"><span class="motive">${(x.motive || []).slice(0, 3).map(m => K.svg(m)).join("")}</span>
-<div class="wer"><b>${esc(x.anzeige || x.titel || t.ohneTitel)}</b><small>${esc([x.fuer ? t.fuer + " " + x.fuer : "", t.zahlen(x.zahlen || {})].filter(Boolean).join(" · "))}</small></div>
+<div class="wer"><b>${esc(x.anzeige || x.titel || t.ohneTitel)}</b><small>${esc([x.rolle === "org" ? t.erstelltVon(x.von) : "", x.fuer ? t.fuer + " " + x.fuer : "", t.zahlen(x.zahlen || {})].filter(Boolean).join(" · "))}</small></div>
 ${x.neu ? `<span class="glocke" title="${esc(t.neueEinl(x.neu))}">${I.glocke}${x.neu}</span>` : ""}
 <button class="ib" type="button" data-beenden="${esc(x.id)}" aria-label="${t.beenden}" title="${t.beenden}">${I.beenden}</button></li>`).join("");
   $("anzahl").textContent = hefte.length > 1 ? hefte.length : "";
