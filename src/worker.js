@@ -11,7 +11,8 @@
 // Nachts (Cron): erledigte Gutscheine (eingelöst, abgelaufen, zurückgezogen, Heft beendet) nach loeschen_monate löschen + gelöschte Konten (Kit).
 // Moderation zentral im Store (Tool-Grundsätze 11): Meldungen → Store-Inbox, gesperrte Hefte kommen über kit.gesperrteInhalte().
 
-import { kit, SICHERHEIT, jetzt, esc, zufall, json, sprache } from "./cleebration-kit.js";
+import { kit, SICHERHEIT, jetzt, esc, zufall, json } from "./cleebration-kit.js";
+import { sprache, langCookie } from "./sprache.js";
 import { orgSichtbar } from "./org.js";
 
 const TOOL = "gutschein";
@@ -597,6 +598,8 @@ export default {
       const r = await env.ASSETS.fetch(request);
       const h = new Headers(r.headers);
       for (const [k, v] of Object.entries(SICHERHEIT)) h.set(k, v);
+      const lc = (url.pathname === "/" || url.pathname === "/index.html") && langCookie(request);
+      if (lc) h.append("Set-Cookie", lc);
       if (url.pathname === "/" || url.pathname.endsWith(".html")) h.set("Cache-Control", "no-store");
       return new Response(r.body, { status: r.status, headers: h });
     } catch (e) {

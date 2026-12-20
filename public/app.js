@@ -4,8 +4,8 @@
 const $ = id => document.getElementById(id);
 const K = window.GKarte, esc = K.esc;
 
-/* ---------- Sprache (Cookie der Leiste, sonst Browser) ---------- */
-const L = (() => { const m = document.cookie.match(/(?:^|;\s*)cleeb_lang=(de|en)/); return m ? m[1] : /^en\b/i.test(navigator.language || "") ? "en" : "de"; })();
+/* ---------- Sprache (?lang, dann Cookie der Leiste, dann Browser) ---------- */
+const L = (() => { const u = new URLSearchParams(location.search).get("lang"); if (u === "de" || u === "en") return u; const m = document.cookie.match(/(?:^|;\s*)cleeb_lang=(de|en)/); return m ? m[1] : /^en\b/i.test(navigator.language || "") ? "en" : "de"; })();
 const TX = {
   de: {
     neu: "Neu", neuHeft: "Neues Gutscheinheft", drucken: "Drucken", teilen: "Teilen und QR", ansehen: "Wie Beschenkte es sehen", gutscheine: "Gutscheine",

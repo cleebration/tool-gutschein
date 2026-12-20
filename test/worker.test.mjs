@@ -2,6 +2,7 @@
 // Beide Konten von Chris (Tool-Grundsätze 8): chrisnate = Nutzer (Basis), chris = Inhaber (Basis + Plus).
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
+import { clientSprache } from "./clienttest.mjs";
 import worker, { aufraeumen, _werteLeeren, heute, status } from "../src/worker.js";
 
 let fehler = 0, ok = 0;
@@ -213,6 +214,19 @@ r = await req("/g/" + G3.slug);
 pruefe("Seite Gutschein für Besucher", r.status === 200 && !r.t.includes("bearbeiten=") && r.t.includes("Eigenen Gutschein gratis gestalten") && r.t.includes("<title>Massage"), r.t.slice(0, 600));
 r = await req("/g/" + G3.slug, { header: { "Accept-Language": "en" } });
 pruefe("Seite auf Englisch", r.t.includes('<html lang="en">') && r.t.includes("Design your own voucher"));
+// 872: ?lang=de schlägt englischen Browser (Server + Client)
+r = await req("/g/" + G3.slug + "?lang=de", { header: { "Accept-Language": "en-GB" } });
+pruefe("?lang=de schlägt englischen Browser (Seite)", r.t.includes('<html lang="de">') && r.t.includes("Eigenen Gutschein gratis gestalten"), r.t.slice(0, 200));
+r = await req("/g/" + G3.slug + "?lang=en", { header: { "Accept-Language": "de-AT" } });
+pruefe("?lang=en schlägt deutschen Browser (Seite)", r.t.includes('<html lang="en">'));
+r = await req("/g/" + G3.slug + "?lang=xx", { header: { "Accept-Language": "en-GB" } });
+pruefe("ungültiges ?lang fällt auf Browser zurück", r.t.includes('<html lang="en">'));
+r = await req("/?lang=de", { wer: "nate", header: { "Accept-Language": "en-GB" } });
+pruefe("?lang=de auf / setzt Cookie cleeb_lang=de", /cleeb_lang=de/.test(r.headers.get("Set-Cookie") || ""), r.headers.get("Set-Cookie"));
+pruefe("Client: ?lang=de schlägt englischen Browser", clientSprache("../public/app.js", { search: "?lang=de", nav: "en-GB" }) === "de");
+pruefe("Client: ?lang=de schlägt Cookie en", clientSprache("../public/app.js", { search: "?lang=de", cookie: "cleeb_lang=en", nav: "en-GB" }) === "de");
+pruefe("Client: Cookie vor Browser", clientSprache("../public/app.js", { cookie: "cleeb_lang=de", nav: "en-GB" }) === "de");
+pruefe("Client: ohne alles Browser en", clientSprache("../public/app.js", { nav: "en-GB" }) === "en");
 r = await req("/h/abcdefgh");
 pruefe("unbekanntes Heft 404", r.status === 404);
 r = await req("/g/abc");
