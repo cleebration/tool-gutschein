@@ -16,6 +16,56 @@ import { sprache, langCookie } from "./sprache.js";
 import { orgSichtbar } from "./org.js";
 
 const TOOL = "gutschein";
+// Auftrag 336: QR auf dem gedruckten Gutschein als umleitbarer Code im QR-Dienst (D1 „qr-dienst“, Binding QR, Bereich go.cleebration.com).
+// Code = „gs-“ + Zufall, Ziel = https://gutschein.cleebration.com/g/<slug>. Der Code wird im Gutschein gemerkt (gutscheine.qr_slug) und nie doppelt angelegt.
+// Fehlt das Binding, das Konto oder klappt etwas nicht: kein Code, der QR trägt weiter die Tool-Adresse (alter Weg, Tool läuft immer weiter).
+export const QR_DOMAIN = "go.cleebration.com", SEITE = "https://gutschein.cleebration.com";
+export const KONTO = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const qrAdresse = k => `https://${QR_DOMAIN}/${k}`;
+// Notiz nach dem Vertrag des QR-Tools: „gutschein: <Titel ≤ 40> · Konto <uuid>“ → Code gehört dem Besitzer des Hefts
+export const qrNotiz = (titel, konto) => `gutschein: ${String(titel || "Gutschein").replace(/\s+/g, " ").trim().slice(0, 40)} · Konto ${String(konto).toLowerCase()}`;
+const qrNeuerSlug = () => "gs-" + [...crypto.getRandomValues(new Uint8Array(8))].map(x => "abcdefghijklmnopqrstuvwxyz0123456789"[x % 36]).join("");
+const qrEigen = notiz => /^gutschein\b/i.test(String(notiz || ""));
+// Legt den Code für einen Gutschein an (oder findet den gemerkten) und liefert den Code-Slug, sonst null. g braucht id, slug, titel, qr_slug.
+export async function qrSichern(env, g, konto) {
+  if (!env.QR || !env.DB || !g || !konto || !KONTO.test(konto)) return null;   // ohne Binding oder ohne bekanntes Konto: alter Weg
+  try {
+    const bereich = await env.QR.prepare("SELECT id FROM bereich WHERE domain = ?").bind(QR_DOMAIN).first("id");
+    if (!bereich) return null;
+    const titel = (String(g.titel || "").trim() || "Gutschein").slice(0, 60), notiz = qrNotiz(g.titel, konto);
+    if (g.qr_slug) {   // schon gemerkt: nur prüfen/nachziehen, nicht neu anlegen
+      const da = await env.QR.prepare("SELECT notiz FROM code WHERE bereich = ? AND slug = ?").bind(bereich, g.qr_slug).first();
+      if (da && qrEigen(da.notiz)) { await env.QR.prepare("UPDATE code SET titel = ?, notiz = ? WHERE bereich = ? AND slug = ?").bind(titel, notiz, bereich, g.qr_slug).run(); return g.qr_slug; }
+      if (!da) { const e = await qrAnlegen(env, bereich, g.qr_slug, g, titel, notiz); if (e) return g.qr_slug; }
+      // gemerkter Slug gehört jetzt einem Fremden: nie anfassen, neuer Slug unten
+    }
+    for (let i = 0; i < 8; i++) {
+      const slug = qrNeuerSlug();
+      if (await env.QR.prepare("SELECT 1 FROM code WHERE bereich = ? AND slug = ?").bind(bereich, slug).first()) continue;
+      if (!(await qrAnlegen(env, bereich, slug, g, titel, notiz))) continue;
+      // Merken, aber nie einen schon gemerkten überschreiben (zwei Aufrufe gleichzeitig): dann gewinnt der erste
+      const r = await env.DB.prepare("UPDATE gutscheine SET qr_slug = ?1 WHERE id = ?2 AND (qr_slug IS NULL OR qr_slug = ?3)").bind(slug, g.id, g.qr_slug || "").run();
+      if (r && r.meta && r.meta.changes === 0) {
+        const jetztSlug = await env.DB.prepare("SELECT qr_slug FROM gutscheine WHERE id = ?1").bind(g.id).first("qr_slug");
+        if (jetztSlug && jetztSlug !== slug) {   // der andere Aufruf war schneller: unseren eben angelegten Code wieder entfernen
+          await env.QR.prepare("DELETE FROM ziel WHERE bereich = ? AND slug = ?").bind(bereich, slug).run();
+          await env.QR.prepare("DELETE FROM code WHERE bereich = ? AND slug = ? AND notiz = ?").bind(bereich, slug, notiz).run();
+          return jetztSlug;
+        }
+      }
+      return slug;
+    }
+    return null;
+  } catch (e) { console.log("qr-dienst:", e && e.message); return null; }
+}
+async function qrAnlegen(env, bereich, slug, g, titel, notiz) {
+  await env.QR.prepare("INSERT OR IGNORE INTO code (slug, bereich, sammlung, art, titel, untertitel, status, notiz) VALUES (?, ?, NULL, 'einzel', ?, 'Gutschein', 'aktiv', ?)").bind(slug, bereich, titel, notiz).run();
+  const c = await env.QR.prepare("SELECT notiz FROM code WHERE bereich = ? AND slug = ?").bind(bereich, slug).first();
+  if (!c || c.notiz !== notiz) return false;   // gehört (inzwischen) jemand anderem
+  await env.QR.prepare("INSERT INTO ziel (bereich, slug, kategorie, titel, beschreibung, url, reihenfolge, aktiv) SELECT ?, ?, 'Gutschein', ?, 'Gutschein im Gutschein-Tool', ?, 1, 1 WHERE NOT EXISTS (SELECT 1 FROM ziel WHERE bereich = ? AND slug = ?)")
+    .bind(bereich, slug, titel, `${SEITE}/g/${g.slug}`, bereich, slug).run();
+  return true;
+}
 export const DESIGNS = ["weihnachten", "geburtstag", "liebe", "blumen", "konfetti", "elegant"];
 export const MOTIVE = ["geschenk", "herz", "kaffee", "film", "spa", "essen", "reise", "stern", "wuerfel", "musik", "blatt", "kuchen"];
 const SLUG_ZEICHEN = "abcdefghjkmnpqrstuvwxyz23456789"; // ohne 0/o, 1/l/i
@@ -318,7 +368,7 @@ async function apiSchenker(request, env, url, pfad, se, ctx, L) {
     return json(200, { ok: true });
   }
 
-  const mh = pfad.match(/^hefte\/([A-Za-z0-9_-]{6,20})(\/gesehen|\/gutscheine\/([A-Za-z0-9_-]{6,20})(\/einloesen)?)?$/);
+  const mh = pfad.match(/^hefte\/([A-Za-z0-9_-]{6,20})(\/gesehen|\/qr|\/gutscheine\/([A-Za-z0-9_-]{6,20})(\/einloesen)?)?$/);
   if (!mh) return null;
   let heft = await env.DB.prepare("SELECT * FROM hefte WHERE id = ?1 AND konto_id = ?2 AND archiviert IS NULL").bind(mh[1], se.konto_id).first();
   let heftRolle = heft ? "eigen" : null;
@@ -328,6 +378,14 @@ async function apiSchenker(request, env, url, pfad, se, ctx, L) {
   if (mh[2] === "/gesehen" && m === "POST") {
     await env.DB.prepare("UPDATE hefte SET gesehen = ?1 WHERE id = ?2").bind(jetzt(), heft.id).run();
     return json(200, { ok: true });
+  }
+  if (mh[2] === "/qr" && m === "POST") {   // Auftrag 336: Codes für den Druck anlegen (beim ersten Drucken); Antwort: Gutschein-Slug → QR-Adresse
+    const qr = {}, konto = heft.konto_id;    // Notiz/Besitz = Besitzer:in des Hefts, auch wenn ein Org-Mitglied druckt
+    if (env.QR && KONTO.test(String(konto || ""))) {
+      const alle = (await env.DB.prepare("SELECT * FROM gutscheine WHERE heft_id = ?1 AND zurueckgezogen IS NULL ORDER BY reihenfolge, erstellt").bind(heft.id).all()).results || [];
+      for (const g of alle) { const k = await qrSichern(env, g, konto); if (k) qr[g.slug] = qrAdresse(k); }
+    }
+    return json(200, { qr });
   }
   if (mh[3]) {
     const g = await env.DB.prepare("SELECT * FROM gutscheine WHERE id = ?1 AND heft_id = ?2").bind(mh[3], heft.id).first();

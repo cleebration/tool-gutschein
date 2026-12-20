@@ -388,11 +388,15 @@ function druckInfo() {
 $("drucken").addEventListener("click", async () => { await speichern(); formatKnoepfe(); $("druck-dlg").showModal(); });
 $("formate").addEventListener("click", e => { const b = e.target.closest("[data-format]"); if (!b) return; format = b.dataset.format; formatKnoepfe(); try { localStorage.setItem("gutschein.format", format); } catch {} });
 for (const id of ["d-deck", "d-alle", "d-linien"]) $(id).addEventListener("click", () => { $(id).setAttribute("aria-checked", String($(id).getAttribute("aria-checked") !== "true")); druckInfo(); });
-$("druck-los").addEventListener("click", () => {
+$("druck-los").addEventListener("click", async () => {
   const liste = druckListe(); if (!liste.length) return;
+  // Auftrag 336: gedruckter QR = umleitbarer Code im QR-Dienst (go.cleebration.com), sobald der Server ihn liefert; sonst wie bisher /g/<slug>
+  let qrMap = {};
+  try { qrMap = (await api(`hefte/${akt.id}/qr`, { method: "POST" })).qr || {}; } catch {}
+  const druckLink = g => qrMap[g.slug] || gLink(g);
   const items = [];
   if ($("d-deck").getAttribute("aria-checked") === "true") items.push({ html: K.deckblatt(akt, liste, { lang: L }), rueck: K.rueckseite(akt, {}, { lang: L, link: heftLink() }) });
-  for (const g of liste) items.push({ html: K.karte(akt, g, { lang: L, link: gLink(g) }), rueck: K.rueckseite(akt, g, { lang: L, link: gLink(g) }) });
+  for (const g of liste) items.push({ html: K.karte(akt, g, { lang: L, link: druckLink(g) }), rueck: K.rueckseite(akt, g, { lang: L, link: druckLink(g) }) });
   $("druck").innerHTML = K.boegen(format, items, { linien: $("d-linien").getAttribute("aria-checked") === "true", falten: K.T(L).falten });
   let st = $("druck-seite"); if (!st) { st = document.createElement("style"); st.id = "druck-seite"; document.head.append(st); }
   st.textContent = `@page{size:${K.FORMATE[format].seite};margin:0}`;
