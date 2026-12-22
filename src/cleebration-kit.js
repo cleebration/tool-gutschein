@@ -414,8 +414,11 @@ export function kit({ tool, env, produkt = tool, cookieName = "cleeb_" + tool.re
   async function abmelden(request, url) {
     const sid = cookie(request, cookieName);
     if (sid) await sp.loeschen(await sha256Hex(sid));
-    const h = new Headers({ Location: `${storeUrl}/abmelden?zurueck=${encodeURIComponent(url.origin + "/")}`, "Cache-Control": "no-store", "Clear-Site-Data": '"storage"' });
+    const h = new Headers({ Location: `${storeUrl}/abmelden?zurueck=${encodeURIComponent(url.origin + "/")}`, "Cache-Control": "no-store" });
+    // 905: kein Clear-Site-Data – das leerte den ganzen Browser-Speicher der App, auch Daten ohne Konto. Die Anmeldung hängt nur
+    // an der Sitzung (oben gelöscht) und den Cookies. Hält ein Tool selbst Konto-Daten im Browser, räumt es genau diese selbst weg.
     h.append("Set-Cookie", setCookie(cookieName, "", 0));
+    h.append("Set-Cookie", setCookie(stateName, "", 0));
     return new Response(null, { status: 302, headers: h });
   }
 
