@@ -40,6 +40,7 @@ const storeFetch = async (url, opts) => {
   if (u.pathname === "/api/v1/meldung") { meldungen.push(b); return antw({ ok: true }); }
   if (u.pathname === "/api/v1/gesperrt") return antw({ schluessel: GESPERRT });
   if (u.pathname === "/api/v1/geloeschte-konten") return antw({ konten: GELOESCHT, bis: GELOESCHT.length ? 999 : 0 });
+  if (u.pathname === "/api/v1/uebertragungen") return antw({ ereignisse: [], bis: +u.searchParams.get("seit") || 0 }); // 918
   const m = u.pathname.match(/^\/api\/v1\/konto\/([^/]+)\/(freischaltungen|inhalte)$/);
   if (m && m[2] === "freischaltungen") { const k = Object.values(KONTEN).find(x => x.konto_id === m[1]); return antw({ ...k, werte: WERTE }); }
   if (m) { inhalte.push([opts.method, b || u.search, m[1]]); return antw({ ok: true }); }

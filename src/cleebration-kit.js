@@ -358,6 +358,19 @@ export function kit({ tool, env, produkt = tool, cookieName = "cleeb_" + tool.re
     return j;
   }
 
+  // 918: Schlüssel, die laut Besitz-Ereignissen des Stores zuletzt einer Organisation gehören (Konto-Löschung meldet sie vorab)
+  async function orgBesitz() {
+    const org = new Set();
+    let seit = 0;
+    for (;;) {
+      const j = await store(`/api/v1/uebertragungen?seit=${seit}`), l = j.ereignisse;
+      if (!Array.isArray(l)) throw new Error("Besitz-Ereignisse nicht lesbar");
+      for (const x of l) if (x.was === "besitz") org[x.besitzer_art === "organisation" ? "add" : "delete"](String(x.schluessel));
+      if (!l.length || !(+j.bis > seit)) return org;
+      seit = +j.bis;
+    }
+  }
+
   async function sitzung(request) {
     const sid = cookie(request, cookieName);
     if (!sid) return null;
@@ -936,6 +949,8 @@ export function kit({ tool, env, produkt = tool, cookieName = "cleeb_" + tool.re
 
     // Nachts: abgelaufene Sitzungen weg + gelöschte Konten im Tool löschen (DSGVO).
     // Kit v4 mit Register: kontoGeloescht(kontoId, { schluessel }) – NUR diese Schlüssel (Personen-Besitz) löschen, nie Org-Inhalte.
+    // 918: Tools ohne eigenes Register bekommen { bleibt } (Set): Inhalte, die laut Store einer Organisation gehören – nie löschen.
+    // Ist diese Auskunft nicht zu haben, wird in dieser Nacht gar nichts gelöscht (der Merker bleibt stehen, nächste Nacht erneut).
     async aufraeumen(kontoGeloescht) {
       await sp.aufraeumen();
       if (typeof kontoGeloescht !== "function") return 0;
@@ -944,16 +959,17 @@ export function kit({ tool, env, produkt = tool, cookieName = "cleeb_" + tool.re
       try {
         const j = await store(`/api/v1/geloeschte-konten?seit=${seit}`);
         const register = await k.besitzBereit();
+        const bleibt = (j.konten || []).length ? await orgBesitz() : new Set();
         for (const x of j.konten || []) {
           if (register) {
             // Kit v4: nur Personen-Besitz löschen. Inhalte von Organisationen bleiben (Ersteller wird anonym).
             const eigen = ((await env.DB.prepare("SELECT schluessel FROM kit_inhalte WHERE besitzer_art = 'person' AND besitzer_id = ?1").bind(x.konto_id).all()).results || []).map(r => r.schluessel);
-            await kontoGeloescht(x.konto_id, { schluessel: eigen, nurPersonenBesitz: true });
+            await kontoGeloescht(x.konto_id, { schluessel: eigen, nurPersonenBesitz: true, bleibt });
             await env.DB.prepare("DELETE FROM kit_freigaben WHERE (an_art = 'konto' AND an_id = ?1) OR schluessel IN (SELECT schluessel FROM kit_inhalte WHERE besitzer_art = 'person' AND besitzer_id = ?1)").bind(x.konto_id).run();
             await env.DB.prepare("DELETE FROM kit_inhalte WHERE besitzer_art = 'person' AND besitzer_id = ?1").bind(x.konto_id).run();
             await env.DB.prepare("UPDATE kit_inhalte SET ersteller_id = NULL WHERE ersteller_id = ?1").bind(x.konto_id).run();
             await env.DB.prepare("UPDATE kit_inhalte SET geloescht_von = NULL WHERE geloescht_von = ?1").bind(x.konto_id).run();
-          } else await kontoGeloescht(x.konto_id);
+          } else await kontoGeloescht(x.konto_id, { bleibt });
           await sp.kontoLoeschen(x.konto_id); n++;
         }
         if (j.bis) await sp.merken("geloescht_seit", j.bis);

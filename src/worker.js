@@ -594,8 +594,8 @@ export async function aufraeumen(env, jetztDatum = new Date()) {
     if (env.STORE_SCHLUESSEL) await K(env).inhaltWeg({ konto_id: x.konto_id }, x.id);
   }
   // Kit: abgelaufene Sitzungen + Konten, die im Store gelöscht wurden (DSGVO) → deren Hefte samt Gutscheinen und Merkern löschen
-  const konten = await K(env).aufraeumen(async kontoId => {
-    const ids = ((await env.DB.prepare("SELECT id FROM hefte WHERE konto_id = ?1").bind(kontoId).all()).results || []).map(x => x.id);
+  const konten = await K(env).aufraeumen(async (kontoId, { bleibt }) => { // 918: bleibt = gehört einer Organisation
+    const ids = ((await env.DB.prepare("SELECT id FROM hefte WHERE konto_id = ?1").bind(kontoId).all()).results || []).map(x => x.id).filter(id => !bleibt.has(id));
     for (const id of ids) await env.DB.batch([
       env.DB.prepare("DELETE FROM einloesungen WHERE gutschein_id IN (SELECT id FROM gutscheine WHERE heft_id = ?1)").bind(id),
       env.DB.prepare("DELETE FROM gutscheine WHERE heft_id = ?1").bind(id),
